@@ -349,7 +349,14 @@ class Event
             $date = $date->setTimezone($this->timezone);
         }
 
-        return (new CronExpression($this->expression))->isDue($date->toDateTimeString());
+        // The cron library reads a plain time string in the application's timezone, so an event
+        // in another timezone would be affected by the application's clock changes. UTC has no
+        // clock changes, so we use it to compare the event's local time to the expression...
+        $currentTime = $date->getTimezone()->getName() === date_default_timezone_get()
+            ? $date->toDateTimeString()
+            : $date->shiftTimezone('UTC');
+
+        return (new CronExpression($this->expression))->isDue($currentTime);
     }
 
     /**

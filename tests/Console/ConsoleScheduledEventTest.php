@@ -6,9 +6,11 @@ use Illuminate\Console\Scheduling\Event;
 use Illuminate\Contracts\Foundation\Application as ApplicationContract;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Tests\Console\Fixtures\FakeEventMutex;
 use JMac\Testing\Double;
 use JMac\Testing\Integrations\PHPUnit\VerifiesDoubles;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ConsoleScheduledEventTest extends TestCase
@@ -94,6 +96,53 @@ final class ConsoleScheduledEventTest extends TestCase
         $event = new Event(new FakeEventMutex, 'php foo');
         $this->assertSame('0 19 * * 3', $event->wednesdays()->at('19:00')->timezone('EST')->getExpression());
         $this->assertTrue($event->isDue($app));
+    }
+
+    #[DataProvider('applicationClockChangeProvider')]
+    public function testEventInAnotherTimezoneIsNotAffectedByApplicationClockChanges($appTimezone, $eventTimezone, $date, $time)
+    {
+        date_default_timezone_set($appTimezone);
+
+        $appDouble = Double::for(ApplicationContract::class, override: true);
+        $appDouble->allows('isDownForMaintenance')->returns(false);
+        $appDouble->allows('environment')->returns('production');
+        $app = $appDouble->instance();
+
+        $event = (new Event(new FakeEventMutex, 'php foo', $eventTimezone))->dailyAt($time);
+
+        $dueAt = [];
+        $now = Carbon::parse($date, $eventTimezone);
+
+        for ($i = 0; $i < 48; $i++) {
+            Date::use(fn () => Carbon::createFromTimestamp($now->getTimestamp(), $appTimezone));
+
+            if ($event->isDue($app)) {
+                $dueAt[] = $now->format('H:i');
+            }
+
+            $now = $now->copy()->addMinutes(30);
+        }
+
+        $this->assertSame([$time], $dueAt);
+    }
+
+    public static function applicationClockChangeProvider(): array
+    {
+        return [
+            // Clocks go forward in the application's timezone...
+            ['America/New_York', 'UTC', '2026-03-08', '02:30'],
+            ['America/New_York', 'UTC', '2026-03-08', '03:30'],
+            ['Europe/London', 'UTC', '2026-03-29', '01:30'],
+            ['Europe/Berlin', 'Asia/Riyadh', '2026-03-29', '02:30'],
+
+            // Clocks go back in the application's timezone...
+            ['Europe/London', 'UTC', '2026-10-25', '02:30'],
+            ['Europe/Berlin', 'UTC', '2026-10-25', '03:30'],
+
+            // Ordinary days...
+            ['America/New_York', 'UTC', '2026-06-15', '02:30'],
+            ['UTC', 'America/New_York', '2026-06-15', '02:30'],
+        ];
     }
 
     public function testTimeBetweenChecks()
