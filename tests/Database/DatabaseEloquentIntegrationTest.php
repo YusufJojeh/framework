@@ -329,6 +329,17 @@ final class DatabaseEloquentIntegrationTest extends TestCase
         $this->assertSame([], $user->getDirty());
     }
 
+    public function testModelWithConfiguredAttributesCanBeCreatedWithoutAttributes(): void
+    {
+        $model = EloquentTestWithRefreshedJSON::create();
+
+        $this->assertSame(['id' => 1, 'json' => '[]'], $model->getAttributes());
+        $this->assertTrue($model->exists);
+        $this->assertTrue($model->wasRecentlyCreated);
+        $this->assertSame([], $model->getDirty());
+        $this->assertSame(1, EloquentTestWithRefreshedJSON::count());
+    }
+
     public function testConfiguredAttributesAreReturnedFromUpdate(): void
     {
         $user = EloquentTestGeneratedUser::create([
@@ -3984,6 +3995,14 @@ class EloquentTestCounter extends Eloquent
     protected $table = 'counters';
 
     protected $guarded = [];
+}
+
+#[Refreshes('json')]
+class EloquentTestWithRefreshedJSON extends Eloquent
+{
+    public $timestamps = false;
+
+    protected $table = 'with_json';
 }
 
 #[Refreshes('name')]
